@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Муринский переводчик</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap">
+<style>
+:root{--accent:#8b5cf6;--text:#ffffff;--gray:#e0e0e0;--light:rgba(255,255,255,0.2);}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Google Sans',Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column;color:var(--text);background:#000;}
+header{height:64px;padding:0 20px;display:flex;align-items:center;backdrop-filter:blur(15px);background:rgba(255,255,255,0.05);border-bottom:1px solid var(--light);}
+.logo{font-size:22px;font-weight:600;color:#fff;}
+main{flex:1;padding:20px;max-width:960px;margin:0 auto;width:100%;}
+.translator{border-radius:16px;overflow:hidden;backdrop-filter:blur(25px);background:rgba(255,255,255,0.07);border:1px solid var(--light);box-shadow:0 10px 40px rgba(0,0,0,0.6);}
+.lang-row{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;font-weight:500;color:#fff;border-bottom:1px solid var(--light);}
+.swap-btn{width:40px;height:40px;border-radius:50%;border:1px solid var(--light);background:rgba(255,255,255,0.1);font-size:20px;color:#fff;cursor:pointer;}
+.area{position:relative;}
+textarea,#output{width:100%;min-height:220px;padding:18px 16px;font-size:19px;line-height:1.48;border:none;outline:none;resize:vertical;font-family:inherit;background:rgba(255,255,255,0.1);color:#fff;backdrop-filter:blur(15px);}
+#output{border-top:1px solid var(--light);white-space:pre-wrap;}
+.actions{position:absolute;bottom:12px;right:16px;}
+.btn{background:none;border:none;font-size:20px;color:#fff;cursor:pointer;}
+.camera-btn{position:absolute;top:12px;right:16px;background:rgba(255,255,255,0.15);border:1px solid var(--light);border-radius:50%;width:36px;height:36px;cursor:pointer;color:#fff;z-index:10;}
+.status-bar{padding:10px 16px;font-size:13px;background:rgba(255,255,255,0.05);border-top:1px solid var(--light);}
+footer{padding:16px;text-align:center;font-size:13px;border-top:1px solid var(--light);backdrop-filter:blur(15px);background:rgba(255,255,255,0.05);}
+footer a{color:#fff;text-decoration:none;}
+#photoInput{display:none;}
+</style>
+</head>
+<body>
+<header><div class="logo">Муринский переводчик</div></header>
+<main>
+<div class="translator">
+<div class="lang-row"><span id="from">Русский</span><button class="swap-btn" id="swap">↔</button><span id="to">Муринский</span></div>
+<div class="area">
+<button class="camera-btn" id="cameraBtn">📷</button>
+<textarea id="input" placeholder="Введите текст..." autofocus></textarea>
+<div class="actions"><button class="btn" id="clear">❌</button></div>
+</div>
+<div id="output">Перевод появится здесь...</div>
+<div class="status-bar">Ожидаю ввода...</div>
+</div>
+</main>
+<footer>TikTok • <a href="https://tiktok.com/@murinstroy" target="_blank">@murinstroy</a></footer>
+<input type="file" id="photoInput" accept="image/*" multiple>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const dict = {
+    "друг": "друн", "друзья": "друны", "подруга": "подруня", "подруги": "подруны",
+    "жена": "жинка", "сын": "сыр", "батя": "батч", "папа": "батч", "мама": "матч",
+    "дед": "дод", "дедушка": "дод", "прадед": "прадод", "кто": "кьо", "что": "чьо", "это": "этность",
+    "баня": "банька", "привет": "привте", "паук": "павук", "поезд": "поез",
+    "обновление": "обновленность", "переводчик": "переводчикость", "туман": "фогость",
+    "заяц": "заец бурмалдаец", "заец": "заец бурмалдаец"
+};
+
+const pronouns = ["я", "ты", "он", "она", "оно", "мы", "вы", "они", "меня", "тебя", "его", "её", "нас", "вас", "их"];
+const noTranslate = ["мурино", "молочное", "мытищи", "артур", "герман", "заец", "бурмалдаец", "одноклассник", "заец бурмалдаец"];
+const serviceWords = ["с", "со", "к", "ко", "в", "во", "на", "по", "за", "от", "до", "из", "под", "над", "о", "об", "про", "при", "для", "у"];
+
+let forward = true;
+const input = document.getElementById("input");
+const output = document.getElementById("output");
+const swapBtn = document.getElementById("swap");
+const clearBtn = document.getElementById("clear");
+const cameraBtn = document.getElementById("cameraBtn");
+const photoInput = document.getElementById("photoInput");
+const statusBar = document.querySelector(".status-bar");
+
+cameraBtn.onclick = () => photoInput.click();
+photoInput.addEventListener("change", async function() {
+    const files = Array.from(this.files);
+    if (!files.length) return;
+    statusBar.textContent = "Распознаю текст...";
+    let fullText = "";
+    for (let i = 0; i < files.length; i++) {
+        const result = await Tesseract.recognize(files[i], 'rus');
+        fullText += result.data.text.trim() + " ";
+    }
+    input.value = fullText.trim();
+    statusBar.textContent = "Текст распознан!";
+    translate();
+});
+
+function preserveCase(original, translated) {
+    if (original[0] === original[0].toUpperCase()) return translated.charAt(0).toUpperCase() + translated.slice(1);
+    return translated;
+}
+
+function isVerb(word) { return /(ать|ять|ить|еть|ешь|ишь|ют|ут|ет|ем|ите|л|ли|ла)$/i.test(word); }
+function isAdjective(word) { return /(ый|ий|ой|ая|яя|ое|ее|ые|ие|ого|его|ому|ему|ыми|ими|ую|юю)$/i.test(word); }
+
+function addEnding(word) {
+    const lower = word.toLowerCase();
+    if (dict[lower]) return dict[lower];
+    if (lower.endsWith("я") && lower.length > 1) return lower.slice(0, -1) + "ч";
+    if (isVerb(lower) || isAdjective(lower) || noTranslate.includes(lower)) return lower;
+    if (/[аеёиоуыэюя]$/.test(lower)) return lower + "сть";
+    return lower + "ость";
+}
+
+function toMurin(text) {
+    return text.replace(/[А-Яа-яёЁ]+(\s+[А-Яа-яёЁ]+)*/g, function(match) {
+        const lower = match.toLowerCase();
+        if (dict[lower]) return preserveCase(match, dict[lower]);
+        
+        return match.replace(/[А-Яа-яёЁ]+/g, function(wordMatch) {
+            const wLower = wordMatch.toLowerCase();
+            if (noTranslate.includes(wLower) || serviceWords.includes(wLower)) return wordMatch;
+            if (wLower === "я") return preserveCase(wordMatch, "ч");
+            if (dict[wLower]) return preserveCase(wordMatch, dict[wLower]);
+            if (wLower.endsWith("ть")) return preserveCase(wordMatch, wLower.slice(0, -2) + "ч");
+            return preserveCase(wordMatch, addEnding(wLower));
+        });
+    });
+}
+
+function fromMurin(text) {
+    return text.replace(/[А-Яа-яёЁ]+(\s+[А-Яа-яёЁ]+)*/g, function(match) {
+        let lower = match.toLowerCase();
+        for (let key in dict) { if (dict[key] === lower) return preserveCase(match, key); }
+        
+        return match.replace(/[А-Яа-яёЁ]+/g, function(wordMatch) {
+            let wLower = wordMatch.toLowerCase();
+            if (noTranslate.includes(wLower) || serviceWords.includes(wLower)) return wordMatch;
+            if (wLower === "ч") return preserveCase(wordMatch, "я");
+            if (wLower.endsWith("ч")) return preserveCase(wordMatch, wLower.slice(0, -1) + "ть");
+            if (/(ность|ость|сть)$/.test(wLower)) return preserveCase(wordMatch, wLower.replace(/н?н?ость$|сть$/, ""));
+            return wordMatch;
+        });
+    });
+}
+
+function translate() {
+    const txt = input.value.trim();
+    if (!txt) { output.textContent = "Перевод появится здесь..."; statusBar.textContent = "Ожидаю ввода..."; return; }
+    output.textContent = forward ? toMurin(txt) : fromMurin(txt);
+    statusBar.textContent = "Переведено!";
+}
+
+swapBtn.onclick = () => {
+    forward = !forward;
+    document.getElementById("from").textContent = forward ? "Русский" : "Муринский";
+    document.getElementById("to").textContent = forward ? "Муринский" : "Русский";
+    translate();
+};
+clearBtn.onclick = () => { input.value = ""; translate(); };
+input.addEventListener("input", translate);
+translate();
+</script>
+</body>
+</html>
